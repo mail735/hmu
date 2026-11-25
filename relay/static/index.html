@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>HMU</title>
+<meta name="description" content="Tap when you're free. If someone you added is free too, you both get a nudge to call. No appointments." />
+<link rel="manifest" href="/manifest.json" />
+<link rel="icon" href="/icons/icon-192.png" />
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="theme-color" content="#FFF6EA" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0B1A19" media="(prefers-color-scheme: dark)" />
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="hand-right">
+<div class="app">
+  <header class="top">
+    <img class="logo" src="/icons/icon-192.png" alt="" width="32" height="32" />
+    <h1 id="appName">HMU</h1>
+    <button type="button" class="iconbtn gear" id="gearBtn" hidden aria-label="Settings" data-i18n-aria="tabSettings">⚙︎</button>
+  </header>
+
+  <main id="main">
+    <!-- ============ Einstieg (ohne Konto) ============ -->
+    <section class="view" id="viewWelcome" aria-labelledby="welcomeTitle">
+      <h2 id="welcomeTitle" data-i18n="welcomeTitle">Talk when you both have time</h2>
+      <p data-i18n="welcomeText">Tap when you have a moment. If someone you added has one too, you both get a nudge to call. No appointments, no planning.</p>
+      <div class="card">
+        <p class="small" data-i18n="privacyShort">Only “free” or “not free” and a time limit leave this device.</p>
+        <div style="height:10px"></div>
+        <label class="check"><input type="checkbox" id="consent" /> <span data-i18n="consent">I agree …</span></label>
+      </div>
+      <fieldset class="card">
+        <legend data-i18n="handQ">Which hand do you hold your phone with?</legend>
+        <div class="seg" role="group" data-hand-seg>
+          <button type="button" data-hand="left" data-i18n="handLeft">Left</button>
+          <button type="button" data-hand="both" data-i18n="handBoth">Both</button>
+          <button type="button" data-hand="right" data-i18n="handRight">Right</button>
+        </div>
+        <p class="small muted" style="margin-top:8px" data-i18n="handHint">Buttons move to that side.</p>
+      </fieldset>
+      <div class="spacer"></div>
+      <div id="inviteBanner" class="card" hidden>
+        <p id="inviteBannerText" style="font-weight:600"></p>
+        <a class="btn secondary" id="openAppLink" href="#" hidden data-i18n="openInApp">I have the HMU app: open it there</a>
+      </div>
+      <form id="joinForm" class="card" novalidate>
+        <label for="codeInput" data-i18n="codeLabel">Code from the person who invited you</label>
+        <input id="codeInput" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="64" aria-describedby="joinError" />
+        <div id="joinError" class="err" role="alert"></div>
+        <div class="thumb-row">
+          <button type="button" class="secondary" id="startOwnBtn" data-i18n="startOwn">Invite someone</button>
+          <button type="submit" class="primary" data-i18n="joinBtn">Join</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ============ Hauptbildschirm (SPEC 4.1–4.5) ============ -->
+    <section class="view" id="viewNow" aria-labelledby="appName">
+      <div id="offline" class="banner" role="status" hidden><span data-i18n="offline">No connection right now.</span></div>
+      <div id="pushOff" class="banner" hidden>
+        <span data-i18n="pushOff">Notifications are off.</span>
+        <button type="button" class="secondary" data-action="notify" data-i18n="allowNotif">Allow notifications</button>
+      </div>
+      <div id="installHint" class="hint small" hidden>
+        <span data-i18n="installHint">Install the app so notifications reach you even when this tab is closed.</span>
+        <button type="button" class="quiet" data-action="install" data-i18n="install">Install</button>
+      </div>
+
+      <!-- Leerzustand -->
+      <div class="empty" id="emptyState" hidden>
+        <svg viewBox="0 0 168 120" aria-hidden="true">
+          <path d="M40 52 Q84 120 128 52" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" opacity=".35"/>
+          <circle cx="40" cy="44" r="18" fill="#FFC24B" stroke="currentColor" stroke-width="3"/>
+          <circle cx="128" cy="44" r="18" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="6 5"/>
+        </svg>
+        <h2 data-i18n="emptyTitle">No one connected yet</h2>
+        <p class="muted" data-i18n="emptyText">HMU needs a second person.</p>
+      </div>
+
+      <!-- Leute als Punkte -->
+      <div id="peopleWrap" hidden>
+        <ul class="dots" id="dots" aria-label="People"></ul>
+        <div class="thumb-side"><button type="button" class="quiet" id="managePeople" data-i18n="managePeople">Manage people</button></div>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="match" id="matchCard" role="alertdialog" aria-labelledby="matchTitle" aria-describedby="matchText">
+        <div class="pair" aria-hidden="true"><span class="me"></span><span class="other"></span></div>
+        <h2 id="matchTitle"></h2>
+        <p id="matchText" class="left"></p>
+        <div class="thumb-row">
+          <button type="button" class="secondary" id="dismissBtn" data-i18n="notNow">Not now</button>
+          <a class="btn primary" id="joinLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="callNow">Connect now</a>
+        </div>
+      </div>
+      <p class="note muted" id="missedNote" role="status" hidden data-i18n="missed">Didn't line up this time. No worries.</p>
+
+      <div id="switchArea">
+        <div class="thumb-side"><button type="button" class="quiet" id="clearBtn" hidden data-i18n="clear">Never mind</button></div>
+        <div class="inline-dur" id="modeSet" hidden>
+          <span id="modeLbl" data-i18n="modeQ">Free to</span>
+          <div class="seg" role="group" aria-labelledby="modeLbl" id="modeSeg">
+            <button type="button" data-mode="reden" data-i18n="modeTalk">Talk</button>
+            <button type="button" data-mode="arbeiten" data-i18n="modeWork">Work</button>
+          </div>
+        </div>
+        <div class="inline-dur" id="durationSet">
+          <span id="durLbl" data-i18n="howLong">For</span>
+          <div class="seg" role="group" aria-labelledby="durLbl" id="durationSeg">
+            <button type="button" data-min="15">15 min</button>
+            <button type="button" data-min="30">30 min</button>
+            <button type="button" data-min="60">1 h</button>
+            <button type="button" data-min="90">1½ h</button>
+          </div>
+        </div>
+        <div class="dur-custom" id="durCustom">
+          <label class="dur-field"><span data-i18n="durOrMin">or</span>
+            <input type="number" id="durMinInput" inputmode="numeric" min="5" max="240" step="1" placeholder="45" aria-describedby="durHint">
+            <span data-i18n="durMinUnit">min</span></label>
+          <label class="dur-field"><span data-i18n="durUntil">until</span>
+            <input type="time" id="durUntilInput" aria-describedby="durHint"></label>
+        </div>
+        <p class="dur-hint muted" id="durHint" aria-live="polite"></p>
+        <div style="height:12px"></div>
+        <button type="button" class="switch" id="switchBtn" aria-pressed="false">
+          <span class="txt"><span class="t" id="swTitle"></span><span class="s" id="swSub"></span></span>
+          <svg class="ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><path d="M13 22.5l6 6 12-13"/></svg>
+        </button>
+      </div>
+      <div class="thumb-row" id="inviteEmptyRow" hidden>
+        <button type="button" class="primary" data-action="invite" data-i18n="invite">Invite someone</button>
+      </div>
+    </section>
+
+    <!-- ============ Leute ============ -->
+    <section class="view" id="viewPeople" aria-labelledby="peopleTitle">
+      <h2 id="peopleTitle" data-i18n="people">People</h2>
+      <p id="peopleLoading" class="muted" data-i18n="loading">Loading…</p>
+      <p id="peopleEmpty" class="hint" hidden data-i18n="emptyText">HMU needs a second person.</p>
+      <ul class="list" id="contactList" aria-labelledby="peopleTitle"></ul>
+      <div id="invitesWrap" hidden>
+        <h3 class="muted" data-i18n="openInvites">Codes not used yet</h3>
+        <ul class="list" id="inviteList"></ul>
+      </div>
+      <h3 id="circlesTitle" data-i18n="circles">Circles</h3>
+      <p class="small muted" data-i18n="circlesHint">Up to 7 people.</p>
+      <ul class="list" id="circleList" aria-labelledby="circlesTitle"></ul>
+      <div class="thumb-side"><button type="button" class="secondary" id="newCircleBtn" data-i18n="newCircle">New circle</button></div>
+      <div class="spacer"></div>
+      <div class="thumb-side"><button type="button" class="quiet" id="enterCodeBtn" data-i18n="enterCode">Enter a code</button></div>
+      <div class="thumb-row">
+        <button type="button" class="secondary" data-action="back" data-i18n="back">Back</button>
+        <button type="button" class="primary" data-action="invite" data-i18n="invite">Invite someone</button>
+      </div>
+    </section>
+
+    <!-- ============ Einstellungen ============ -->
+    <section class="view" id="viewSettings" aria-labelledby="settingsTitle">
+      <h2 id="settingsTitle" data-i18n="tabSettings">Settings</h2>
+      <fieldset class="card settings-group">
+        <legend data-i18n="handLabel">Use with</legend>
+        <div class="seg" role="group" data-hand-seg>
+          <button type="button" data-hand="left" data-i18n="handLeft">Left</button>
+          <button type="button" data-hand="both" data-i18n="handBoth">Both</button>
+          <button type="button" data-hand="right" data-i18n="handRight">Right</button>
+        </div>
+      </fieldset>
+      <div class="card settings-group">
+        <button type="button" class="secondary" id="peopleBtn2" data-i18n="managePeople">Manage people</button>
+        <div class="switch-row"><span id="notifState">–</span><button type="button" class="secondary" data-action="notify" id="notifyBtn" data-i18n="allowNotif">Allow notifications</button></div>
+        <label class="switch-row"><span data-i18n="sound">Sound</span><input type="checkbox" id="soundToggle" /></label>
+        <label class="switch-row"><span data-i18n="vibration">Vibration</span><input type="checkbox" id="vibeToggle" /></label>
+        <div class="switch-row">
+          <label for="langSelect" style="margin:0" data-i18n="language">Language</label>
+          <select id="langSelect">
+            <option value="auto" data-i18n="langAuto">Like this device</option>
+            <option value="de">Deutsch</option>
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+          </select>
+        </div>
+        <button type="button" class="secondary" data-action="install" id="installBtn" hidden data-i18n="installApp">Install as app</button>
+      </div>
+      <details class="card">
+        <summary data-i18n="otherDevice">Use on another device</summary>
+        <p class="small" data-i18n="otherDeviceText">Open this link on your other device.</p>
+        <code class="key" id="deviceLink"></code>
+        <div style="height:8px"></div>
+        <button type="button" class="secondary" id="copyLinkBtn" data-i18n="copyLink">Copy link</button>
+      </details>
+      <details class="card">
+        <summary data-i18n="privacyTitle">What the server knows</summary>
+        <p class="small" data-i18n="privacyLong">…</p>
+      </details>
+      <p class="small muted" data-i18n="osA11y">Text size, contrast and colour filters: set them for all apps in your device's accessibility settings.</p>
+      <button type="button" class="danger" id="deleteBtn" data-i18n="deleteAccount">Delete my account</button>
+      <footer class="ver"><span id="appNameFoot">HMU</span> · PWA 0.7 · <a href="/test" data-i18n="testerLink">Tester page</a></footer>
+      <button type="button" class="primary wide" data-action="back" data-i18n="back">Back</button>
+    </section>
+  </main>
+</div>
+
+<!-- Dialoge -->
+<dialog id="inviteDialog" aria-labelledby="invTitle">
+  <h2 id="invTitle" data-i18n="invTitle">Your code</h2>
+  <div id="invNameWrap">
+  <label for="invName" data-i18n="invNameLabel">Who is it for? (only saved on this device)</label>
+  <input id="invName" class="name" type="text" autocomplete="off" />
+  </div>
+  <p class="code-big" id="invCode" aria-live="polite">······</p>
+  <p class="small muted" id="invExpires"></p>
+  <div class="thumb-row">
+    <button type="button" class="secondary" id="invClose" data-i18n="done">Done</button>
+    <button type="button" class="primary" id="invShare" data-i18n="share">Share code</button>
+  </div>
+</dialog>
+
+<dialog id="circleDialog" aria-labelledby="circleDlgTitle">
+  <form id="circleForm" novalidate>
+    <h2 id="circleDlgTitle" data-i18n="newCircle">New circle</h2>
+    <label for="circleName" data-i18n="circleNameLabel">Name of the circle</label>
+    <input id="circleName" class="name" type="text" autocomplete="off" maxlength="40" />
+    <fieldset class="settings-group" style="border:0;padding:0;margin:10px 0">
+      <legend data-i18n="circleKindQ">What is it for?</legend>
+      <div class="seg" role="group" id="circleKindSeg">
+        <button type="button" data-kind="normal" aria-pressed="true" data-i18n="kindNormal">Talking</button>
+        <button type="button" data-kind="arbeiten" aria-pressed="false" data-i18n="kindWork">Working together</button>
+      </div>
+      <p class="small muted" id="circleKindHint" style="margin-top:8px"></p>
+    </fieldset>
+    <label for="circleMyName" data-i18n="myNameLabel">Your name in this circle</label>
+    <input id="circleMyName" class="name" type="text" autocomplete="off" maxlength="40" />
+    <div id="circleError" class="err" role="alert"></div>
+    <div class="thumb-row">
+      <button type="button" class="secondary" id="circleCancel" data-i18n="cancel">Cancel</button>
+      <button type="submit" class="primary" data-i18n="createCircle">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="circleJoinDialog" aria-labelledby="cjTitle">
+  <form id="circleJoinForm" novalidate>
+    <h2 id="cjTitle" data-i18n="joinCircle">Join a circle</h2>
+    <label for="cjName" data-i18n="myNameLabel">Your name in this circle</label>
+    <input id="cjName" class="name" type="text" autocomplete="off" maxlength="40" />
+    <p class="small muted" data-i18n="myNameHint">The others in the circle see this name. Nobody sees when you're free.</p>
+    <div id="cjError" class="err" role="alert"></div>
+    <div class="thumb-row">
+      <button type="button" class="secondary" id="cjCancel" data-i18n="cancel">Cancel</button>
+      <button type="submit" class="primary" data-i18n="joinBtn">Join</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="codeDialog" aria-labelledby="codeTitle">
+  <form id="codeForm" novalidate>
+    <h2 id="codeTitle" data-i18n="enterCode">Enter a code</h2>
+    <label for="codeInput2" data-i18n="codeLabel">Code from the person who invited you</label>
+    <input id="codeInput2" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="8" aria-describedby="codeError" />
+    <div id="codeError" class="err" role="alert"></div>
+    <div class="thumb-row">
+      <button type="button" class="secondary" id="codeCancel" data-i18n="cancel">Cancel</button>
+      <button type="submit" class="primary" data-i18n="joinBtn">Join</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="nameDialog" aria-labelledby="nameTitle">
+  <form id="nameForm" novalidate>
+    <h2 id="nameTitle" data-i18n="nameTitle">Who is this?</h2>
+    <label for="nameInput" data-i18n="nameLabel">Name (only saved on this device)</label>
+    <input id="nameInput" class="name" type="text" autocomplete="off" />
+    <div class="thumb-row">
+      <button type="button" class="secondary" id="nameCancel" data-i18n="cancel">Cancel</button>
+      <button type="submit" class="primary" data-i18n="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirmDialog" aria-labelledby="confTitle" aria-describedby="confText">
+  <h2 id="confTitle"></h2>
+  <p id="confText"></p>
+  <div class="thumb-row">
+    <button type="button" class="danger" id="confYes"></button>
+    <button type="button" class="primary" id="confNo"></button>
+  </div>
+</dialog>
+
+<div id="toast" class="sr-only" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>

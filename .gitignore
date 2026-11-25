@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+*.db
+*.pem
+*.p8
+*.env
