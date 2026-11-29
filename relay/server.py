@@ -73,6 +73,10 @@ MATCH_TTL_SECONDS = int(os.environ.get("KS_MATCH_TTL", 10 * 60))
 MATCH_COOLDOWN_SECONDS = int(os.environ.get("KS_MATCH_COOLDOWN", 30 * 60))
 INVITE_TTL_SECONDS = int(os.environ.get("KS_INVITE_TTL", 7 * 24 * 60 * 60))  # 7 Tage (Jakob 25.11.2026, vorher 24 h)
 MAX_SIGNAL_TTL_SECONDS = int(os.environ.get("KS_MAX_SIGNAL_TTL", 6 * 60 * 60))
+# Handschlag (26.11.2026, Jakob): Ein Gespräch öffnet sich erst, wenn BEIDE
+# „Jetzt verbinden“ getippt haben. Wer zuerst tippt, wartet so lange auf die
+# andere Person; danach gilt sein Tipp als zurückgenommen (still, ohne Spur).
+READY_WAIT_SECONDS = int(os.environ.get("KS_READY_WAIT", 3 * 60))
 # Frei-Tipp mit frei gewählter Dauer (Tester-Feedback 23.11.2026): Ein
 # „frei“ per Geste gilt 5 bis 240 Minuten. Zu kleine oder zu große Werte
 # werden still auf die Grenze gesetzt, nicht abgelehnt, damit ältere Clients
@@ -127,6 +131,19 @@ PUSH_TEXTS = {
     "de": ("Ihr habt beide gerade Zeit", "Tippe, um zu verbinden. Oder lass es, dann passiert nichts."),
     "en": ("You're both free right now", "Tap to connect. Or don't, and nothing happens."),
     "fr": ("Vous êtes dispo tous les deux", "Touche pour vous connecter. Sinon, rien ne se passe."),
+}
+
+# Handschlag: an die Person, die noch nicht getippt hat (die andere wartet schon).
+PUSH_TEXTS_WAITING = {
+    "de": ("Die andere Person wartet schon", "Sie hat „Jetzt verbinden“ getippt. Tippe auch, dann geht das Gespräch auf."),
+    "en": ("The other person is already waiting", "They tapped “Connect now”. Tap too and the call opens."),
+    "fr": ("L'autre personne attend déjà", "Elle a touché « Se connecter ». Touche aussi et l'appel s'ouvre."),
+}
+# Handschlag: an die Person, die zuerst getippt hat (jetzt sind beide bereit).
+PUSH_TEXTS_GO = {
+    "de": ("Ihr seid beide bereit", "Tippe, um das Gespräch zu öffnen."),
+    "en": ("You're both ready", "Tap to open the call."),
+    "fr": ("Vous êtes prêts tous les deux", "Touche pour ouvrir l'appel."),
 }
 
 # Kreis „Arbeiten“: stilles Mitarbeiten, kein Thema, keine Sitzungslänge (A3).
@@ -287,6 +304,11 @@ def _init_db():
         )
         _add_column(conn, "pairs", "circle_id TEXT")
         _add_column(conn, "signals", "mode TEXT")
+        # Handschlag (26.11.2026): Zeitpunkt des „Jetzt verbinden“ je Seite und
+        # wann beide bereit waren. Rein additiv.
+        _add_column(conn, "pending_matches", "ready_a REAL")
+        _add_column(conn, "pending_matches", "ready_b REAL")
+        _add_column(conn, "pending_matches", "go_at REAL")
         # Bestehende Tokens einmalig als Konten übernehmen (vor B2 gab es
         # keine Kontentabelle; ein Token galt über pairs/invites).
         now = time.time()
@@ -460,13 +482,16 @@ def _send_webpush(conn, token, url, texts=PUSH_TEXTS):
             print(f"[push] Fehler: {exc}")
 
 
-def _send_apns(conn, token, url, match_id, texts=PUSH_TEXTS):
+def _send_apns(conn, token, url, match_id, texts=PUSH_TEXTS, step=None):
     if not apns.configured():
         return
     rows = conn.execute("SELECT * FROM apns_devices WHERE token = ?", (token,)).fetchall()
     for row in rows:
         title, body = texts.get(row["lang"] or "de", texts["de"])
         payload = apns.build_payload(title, body, url, match_id)
+        if step:
+            # Handschlag: die App weiß so, ob die andere Seite wartet oder ob es losgeht.
+            payload["step"] = step
         status, reason = apns.send(
             row["device_token"], row["environment"], row["topic"], payload,
             MATCH_TTL_SECONDS, collapse_id=f"hmu-{match_id}",
@@ -488,9 +513,18 @@ def _deliver_pushes_async(jobs):
         with _db() as conn:
             for job in jobs:
                 token, url, match_id = job[:3]
-                texts = PUSH_TEXTS_WORK if len(job) > 3 and job[3] == "arbeiten" else PUSH_TEXTS
-                _send_webpush(conn, token, url, texts)
-                _send_apns(conn, token, url, match_id, texts)
+                kind = job[3] if len(job) > 3 else "reden"
+                step = job[4] if len(job) > 4 else None
+                if step == "waiting":
+                    texts = PUSH_TEXTS_WAITING
+                elif step == "go":
+                    texts = PUSH_TEXTS_GO
+                else:
+                    texts = PUSH_TEXTS_WORK if kind == "arbeiten" else PUSH_TEXTS
+                # Web-Push öffnet beim Antippen die App, nie direkt den Raum:
+                # sonst ginge der Handschlag am Tipp vorbei.
+                _send_webpush(conn, token, "/", texts)
+                _send_apns(conn, token, url, match_id, texts, step)
 
     threading.Thread(target=run, daemon=True).start()
 
@@ -614,6 +648,100 @@ def _pending_match_for_token(conn, token):
         )
         return pm["room_url"], pm["created_at"], pair["pair_id"], pair
     return None, None, None, None
+
+
+def _handshake(pm, pair, token, now):
+    """Handschlag-Zustand aus Sicht von `token`: eigener Tipp, Tipp der
+    anderen Seite (je nur, solange er frisch ist) und ob es losgeht."""
+    keys = pm.keys()
+    is_a = pair["token_a"] == token
+    mine = pm["ready_a" if is_a else "ready_b"] if "ready_a" in keys else None
+    theirs = pm["ready_b" if is_a else "ready_a"] if "ready_a" in keys else None
+    go_at = pm["go_at"] if "go_at" in keys else None
+    fresh = lambda ts: ts is not None and now - ts <= READY_WAIT_SECONDS  # noqa: E731
+    return {
+        "self_ready": bool(go_at) or fresh(mine),
+        "other_ready": bool(go_at) or fresh(theirs),
+        "go": bool(go_at),
+        "wait_until": (mine + READY_WAIT_SECONDS) if (fresh(mine) and not go_at) else None,
+        "ready_wait_seconds": READY_WAIT_SECONDS,
+    }
+
+
+def _active_match_for(conn, pair_id, token):
+    """(pair, pm) oder eine Fehler-Antwort, wenn `token` nicht im Paar ist oder
+    kein Treffer mehr gilt."""
+    pair = conn.execute("SELECT * FROM pairs WHERE pair_id = ?", (pair_id,)).fetchone()
+    if pair is None or token not in (pair["token_a"], pair["token_b"]):
+        return None, None, (jsonify({"error": "not_in_pair"}), 403)
+    pm = conn.execute("SELECT * FROM pending_matches WHERE pair_id = ?", (pair_id,)).fetchone()
+    if pm is None or time.time() - pm["created_at"] > MATCH_TTL_SECONDS:
+        return None, None, (jsonify({"error": "no_active_match"}), 409)
+    return pair, pm, None
+
+
+def _mark_ready(conn, pair, pm, token, now):
+    """Setzt den eigenen Tipp. Gibt (state, jobs) zurück: „go“, wenn die andere
+    Seite schon (frisch) getippt hat, sonst „waiting“. Pushes nur beim
+    Zustandswechsel: erster Tipp → Hinweis an die andere Seite; zweiter Tipp →
+    „Los“ an die Seite, die gewartet hat."""
+    is_a = pair["token_a"] == token
+    col = "ready_a" if is_a else "ready_b"
+    other = pair["token_b"] if is_a else pair["token_a"]
+    hs = _handshake(pm, pair, token, now)
+    if hs["go"]:
+        return "go", []
+    kind = "reden"
+    if pair["circle_id"]:
+        c = conn.execute("SELECT kind FROM circles WHERE circle_id = ?", (pair["circle_id"],)).fetchone()
+        kind = "arbeiten" if c and c["kind"] == "arbeiten" else "reden"
+    if hs["other_ready"]:
+        conn.execute(f"UPDATE pending_matches SET {col} = ?, go_at = ? WHERE pair_id = ?",
+                     (now, now, pair["pair_id"]))
+        return "go", [(other, pm["room_url"], pair["pair_id"], kind, "go")]
+    was_ready = hs["self_ready"]
+    conn.execute(f"UPDATE pending_matches SET {col} = ? WHERE pair_id = ?", (now, pair["pair_id"]))
+    jobs = [] if was_ready else [(other, pm["room_url"], pair["pair_id"], kind, "waiting")]
+    return "waiting", jobs
+
+
+@app.post("/matches/<pair_id>/ready")
+def match_ready(pair_id):
+    """„Jetzt verbinden“ getippt (Handschlag, 26.11.2026). Der Raum öffnet sich
+    erst, wenn beide getippt haben. Antwort: state „waiting“ oder „go“."""
+    body = request.get_json(silent=True) or {}
+    token = _req_token(body)
+    with _lock, _db() as conn:
+        if not _token_known(conn, token):
+            return _unknown()
+        pair, pm, err = _active_match_for(conn, pair_id, token)
+        if err:
+            return err
+        now = time.time()
+        state, jobs = _mark_ready(conn, pair, pm, token, now)
+        pm = conn.execute("SELECT * FROM pending_matches WHERE pair_id = ?", (pair_id,)).fetchone()
+        hs = _handshake(pm, pair, token, now)
+        room_url = pm["room_url"]
+    _deliver_pushes_async(jobs)
+    return jsonify({"state": state, "room_url": room_url if state == "go" else None, **hs})
+
+
+@app.post("/matches/<pair_id>/cancel")
+def match_cancel(pair_id):
+    """Eigenen Tipp zurücknehmen („Doch nicht warten“). Die andere Seite sieht
+    danach nur, dass niemand mehr wartet. Nach „go“ gibt es nichts zurückzunehmen."""
+    body = request.get_json(silent=True) or {}
+    token = _req_token(body)
+    with _lock, _db() as conn:
+        if not _token_known(conn, token):
+            return _unknown()
+        pair, pm, err = _active_match_for(conn, pair_id, token)
+        if err:
+            return err
+        if not pm["go_at"]:
+            col = "ready_a" if pair["token_a"] == token else "ready_b"
+            conn.execute(f"UPDATE pending_matches SET {col} = NULL WHERE pair_id = ?", (pair_id,))
+    return jsonify({"ok": True})
 
 
 def _unknown():
@@ -1164,6 +1292,11 @@ def poll():
         jobs = _check_and_create_matches(conn, token)
         room_url, created_at, pair_id, pair = _pending_match_for_token(conn, token)
         extra = {"kind": "reden"}
+        hs = {}
+        if pair is not None:
+            pm = conn.execute("SELECT * FROM pending_matches WHERE pair_id = ?", (pair_id,)).fetchone()
+            if pm is not None:
+                hs = _handshake(pm, pair, token, time.time())
         if pair is not None and pair["circle_id"]:
             # Kreis-Treffer: beide erfahren gleichzeitig nur, MIT WEM aus dem
             # Kreis der Treffer ist (Name, den die Person sich im Kreis gab).
@@ -1185,8 +1318,10 @@ def poll():
     if room_url:
         # pair_id ist neu (B2): beide erfahren gleichzeitig, MIT WEM das
         # gemeinsame Match ist — kein einseitiger Zustand, nur das Match.
+        # room_url bleibt für ältere Clients drin (die öffnen sofort); neue
+        # Clients öffnen den Raum erst bei go = true (Handschlag).
         return jsonify({"matched": True, "room_url": room_url, "created_at": created_at,
-                        "pair_id": pair_id, **extra})
+                        "pair_id": pair_id, **extra, **hs})
     return jsonify({"matched": False})
 
 
@@ -1204,13 +1339,14 @@ def room_token(pair_id):
     with _lock, _db() as conn:
         if not _token_known(conn, token):
             return _unknown()
-        pair = conn.execute("SELECT * FROM pairs WHERE pair_id = ?", (pair_id,)).fetchone()
-        if pair is None or token not in (pair["token_a"], pair["token_b"]):
-            return jsonify({"error": "not_in_pair"}), 403
-        pm = conn.execute("SELECT * FROM pending_matches WHERE pair_id = ?", (pair_id,)).fetchone()
-        if pm is None or time.time() - pm["created_at"] > MATCH_TTL_SECONDS:
-            return jsonify({"error": "no_active_match"}), 409
+        pair, pm, err = _active_match_for(conn, pair_id, token)
+        if err:
+            return err
         room_url = pm["room_url"]
+        # Wer den Raum-Zugang holt, ist bereit (ältere Clients ohne /ready
+        # zählen so trotzdem für den Handschlag der anderen Seite).
+        _state, ready_jobs = _mark_ready(conn, pair, pm, token, time.time())
+    _deliver_pushes_async(ready_jobs)
     cfg = livekit_token.load_config()
     if cfg is None:
         return jsonify({"error": "livekit_off", "fallback_url": room_url}), 404
@@ -1396,6 +1532,8 @@ def client_config():
         "app_name": APP_NAME,
         "stability_window_seconds": STABILITY_WINDOW_SECONDS,
         "match_ttl_seconds": MATCH_TTL_SECONDS,
+        "ready_wait_seconds": READY_WAIT_SECONDS,
+        "handshake": True,
         "invite_needs_secret": bool(INVITE_SECRET),
         "call": "livekit" if livekit_token.load_config() else "jitsi",
         "circles": True,

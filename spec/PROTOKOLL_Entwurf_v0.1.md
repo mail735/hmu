@@ -25,6 +25,13 @@ Zwei gekoppelte Geräte sollen erfahren, dass sie gleichzeitig frei sind. Der Re
 2. Kommen zwei gleiche Werte an, weckt er beide zugehörigen Geräte per Push und verwirft die Werte.
 3. Nach Ablauf des Fensters plus Toleranz löscht er alles.
 
+## 4a. Handschlag vor dem Gespräch
+
+1. Ein Treffer öffnet noch kein Gespräch. Beide Geräte fragen ihre Person: „Jetzt verbinden?“
+2. Wer zustimmt, meldet dem Relay „bereit“ für diesen Treffer. Der Relay gibt die Raum-Adresse erst heraus, wenn beide Seiten bereit sind („go“). (Übergang: Der heutige Referenz-Relay liefert sie für ältere Apps noch mit dem Treffer.)
+3. Wer zuerst zustimmt, wartet höchstens eine Frist (Referenz-Relay: 3 Minuten). Die andere Seite erfährt nur „die andere Person wartet schon“. Läuft die Frist ab, gilt die Zustimmung als zurückgenommen, ohne Spur.
+4. Der Relay erfährt dadurch nichts Neues über Verfügbarkeit: Er kennt den Treffer schon. Neu ist nur, ob und wann beide zugestimmt haben; der Referenz-Relay löscht das mit dem Treffer.
+
 ## 5. Was der Relay erfährt (Bedrohungsmodell, Skizze)
 
 1. Bei einem Treffer: dass zwei bestimmte Push-Adressen im Fenster `t` zusammenpassen.
