@@ -5,9 +5,9 @@
 //    „Verbinden“-Knopf direkt in der Mitteilung; Windows hält sie offen.
 // 3. Tipp auf die Mitteilung öffnet die App (iOS: nie direkt die Jitsi-Adresse).
 
-const CACHE = "hmu-shell-v12";
+const CACHE = "hmu-shell-v13";
 const SHELL = ["/", "/app.js", "/styles.css", "/manifest.json", "/icons/icon-192.png", "/icons/badge-96.png"];
-const API = /^\/(poll|signal|me|contacts|invites|account|push|apns|feedback|config\.json|vapid_public_key|w\/|healthz)/;
+const API = /^\/(poll|matches|signal|me|contacts|invites|account|push|apns|feedback|config\.json|vapid_public_key|w\/|healthz)/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -63,17 +63,21 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const room = event.notification.data && event.notification.data.url;
   event.waitUntil((async () => {
-    // Knopf „Verbinden“ (Android/Windows): direkt in den Raum.
-    if (event.action === "connect" && room && room.startsWith("https://") && self.clients.openWindow) {
+    // Handschlag (26.11.2026): Knopf „Verbinden“ (Android/Windows) öffnet nie
+    // direkt den Raum, sondern meldet in der App „bereit“. Der Raum geht erst
+    // auf, wenn beide getippt haben. Ältere Server schicken noch eine
+    // https-Adresse: dann wie bisher direkt hinein.
+    const connect = event.action === "connect";
+    if (connect && room && room.startsWith("https://") && self.clients.openWindow) {
       return self.clients.openWindow(room);
     }
     const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const client of list) {
       if ("focus" in client) {
-        client.postMessage({ type: "ks-notification-click" });
+        client.postMessage({ type: "ks-notification-click", connect });
         return client.focus();
       }
     }
-    if (self.clients.openWindow) return self.clients.openWindow("/");
+    if (self.clients.openWindow) return self.clients.openWindow(connect ? "/?verbinden=1" : "/");
   })());
 });
