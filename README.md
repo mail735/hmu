@@ -5,7 +5,7 @@ HMU schlägt zwei Menschen ein Gespräch vor, wenn beide gerade Zeit haben. Wer 
 Dieses Repository enthält:
 
 1. `relay/` – den heutigen Relay-Server (Python, Flask, gunicorn) mit Web-App (`relay/static/`). **Stand heute vergleicht der Relay „frei / nicht frei“ noch im Klartext.** Er weiß also, wer frei ist.
-   Seit 26.11.2026 öffnet der Server ein Gespräch erst, wenn beide „Jetzt verbinden“ tippen (Handschlag, `POST /matches/<pair_id>/ready`). **Die Web-App in diesem Repository nutzt den Handschlag noch nicht:** sie öffnet den Gesprächsraum sofort (älterer Weg, den der Server weiter unterstützt).
+   Seit 26.11.2026 öffnet der Server ein Gespräch erst, wenn beide „Jetzt verbinden“ tippen (Handschlag, `POST /matches/<pair_id>/ready`). Die Web-App in `relay/static/` nutzt den Handschlag; ältere Clients ohne Handschlag öffnen den Raum weiter sofort.
    Das Gespräch selbst läuft nicht über den Relay: über einen eigenen LiveKit-Server, wenn einer eingerichtet ist (`livekit_token.py`), sonst über Jitsi (Standard `meet.ffmuc.net`, einstellbar mit `KS_ROOM_BASE`).
 2. `spec/` – einen **Entwurf** des Protokolls „Marken und Attrappen“, mit dem der Relay künftig nur noch Treffer sieht, nicht mehr, wer allein frei ist. Der Entwurf ist nicht gebaut und nicht von einer Fachperson geprüft.
 
