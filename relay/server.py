@@ -1,8 +1,9 @@
 """
-HMU (Arbeitsname, früher „Kontext-Scheduler“) — Relay, Stand Kreise 20.11.2026
+HMU (Arbeitsname, früher „Kontext-Scheduler“) — Relay, Stand Handschlag 26.11.2026
 
-Kleinster Server, den die Architektur-Leitplanken erlauben (README
-„Leitplanken“, `_KONTEXT.md` §3 im Projektordner):
+Kleinster Server, den die Architektur-Leitplanken erlauben. Die Leitplanken
+stehen in `_KONTEXT.md` §3 im privaten Projektordner, nicht in diesem
+Repository; die Punkte unten fassen sie für den Server zusammen:
 
 1. Intent-Registry: zwei MENSCHEN (nicht Geräte) koppeln sich über einen
    Einmal-Code. Jede Person hat genau einen Token (Tabelle `accounts`),
@@ -20,8 +21,14 @@ Kleinster Server, den die Architektur-Leitplanken erlauben (README
 5. Konto löschen (DSGVO Art. 17): `DELETE /account` entfernt alles zu
    diesem Token sofort. Testrückmeldungen (`/feedback`) liegen getrennt.
 
-Der Anruf selbst läuft über Jitsi (meet.ffmuc.net), nicht über diesen
-Server. Keine Medien, keine Kalender-/Mail-Daten, keine App-Namen, kein
+6. Handschlag (26.11.2026): Ein Treffer öffnet das Gespräch erst, wenn
+   beide „Jetzt verbinden“ tippen (`POST /matches/<pair_id>/ready`, Wartezeit
+   KS_READY_WAIT, Standard 3 Min). `/poll` liefert `room_url` weiter mit,
+   damit ältere Clients ohne Handschlag sofort öffnen können.
+
+Der Anruf selbst läuft nicht über diesen Server: mit LiveKit-Konfiguration
+über den eigenen LiveKit-Server (`/rooms/<pair_id>/token`, livekit_token.py),
+sonst über Jitsi (KS_ROOM_BASE, Standard meet.ffmuc.net). Keine Medien, keine Kalender-/Mail-Daten, keine App-Namen, kein
 Ort erreichen den Server (M3: nur Ja/Nein + Zeitstempel je Signal).
 
 Token-Übergabe (B2, 20.11.2026): bevorzugt im Header
@@ -31,7 +38,7 @@ App v0.1 erhalten und werden im Log geschwärzt.
 
 Start:
     Entwicklung:  python3 server.py                      (Flask-Dev-Server)
-    Betrieb:      gunicorn -c gunicorn.conf.py wsgi:app   (siehe DEPLOY_EU.md)
+    Betrieb:      gunicorn -c gunicorn.conf.py wsgi:app   (Betriebsanleitung nicht im Repository)
 """
 
 import contextlib
