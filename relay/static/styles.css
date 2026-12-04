@@ -138,6 +138,10 @@ button:disabled { opacity: .55; cursor: default; }
 .match .pair span { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--dot-border); }
 .match .pair .me { background: var(--sonne); }
 .match .pair .other { background: var(--creme); }
+/* Handschlag: ein Punkt pro Person, voll, sobald sie „Jetzt verbinden“ getippt hat. */
+.match.hs .pair span { opacity: .35; transition: opacity 200ms; }
+.match.hs .pair span.ready { opacity: 1; }
+.btn.waiting { opacity: .55; cursor: default; }
 .match h2 { margin: 0; font-size: 24px; }
 .match .left { font-variant-numeric: tabular-nums; }
 @keyframes rise { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }

@@ -1,5 +1,6 @@
 // HMU PWA — Stand B2 20.11.2026 (Android Chrome, Windows Edge; iPhone als Rückfall)
 // Oberfläche nach design/SPEC_Design.md (Strang B3): ein Bildschirm, ein Schalter.
+// Handschlag (Stand 04.12.2026): Gespräch öffnet erst, wenn beide „Jetzt verbinden“ tippen (/matches/<id>/ready).
 //
 // Leitplanken (_KONTEXT.md §3): Das Gerät schickt nur „frei/nicht frei“ +
 // Gültigkeit. Namen der Kontakte bleiben auf diesem Gerät (localStorage).
@@ -70,6 +71,15 @@ const TEXTS = {
     matchSome: "Jemand aus deiner Liste hat auch gerade Zeit",
     matchLeft: "Mögt ihr reden? Gilt noch {min} Min.",
     callNow: "Jetzt verbinden",
+    // Handschlag (26.11.2026): Gespräch öffnet erst, wenn beide getippt haben.
+    hsOtherWaiting: "Die andere Person wartet schon. Tippe auch, dann geht das Gespräch auf.",
+    hsWaiting: "Du bist bereit. Wir warten noch {time} auf die andere Person.",
+    hsWaitingBtn: "Wartet …",
+    hsCancel: "Doch nicht warten",
+    hsGo: "Ihr seid beide bereit.",
+    hsOpen: "Gespräch öffnen",
+    hsTimeout: "Die andere Person kam nicht dazu. Du kannst nochmal tippen, solange der Treffer gilt.",
+    no_active_match: "Dieser Treffer gilt nicht mehr.",
     notNow: "Lieber nicht",
     missed: "Hat diesmal nicht gepasst. Kein Problem.",
     loading: "Lädt …",
@@ -225,6 +235,14 @@ const TEXTS = {
     matchSome: "Someone on your list is free too",
     matchLeft: "Up for a chat? Open for {min} more min.",
     callNow: "Connect now",
+    hsOtherWaiting: "The other person is already waiting. Tap too and the call opens.",
+    hsWaiting: "You're ready. Waiting {time} more for the other person.",
+    hsWaitingBtn: "Waiting …",
+    hsCancel: "Stop waiting",
+    hsGo: "You're both ready.",
+    hsOpen: "Open the call",
+    hsTimeout: "The other person didn't make it. You can tap again while the match is open.",
+    no_active_match: "This match isn't open anymore.",
     notNow: "Not now",
     missed: "Didn't line up this time. No worries.",
     loading: "Loading…",
@@ -380,6 +398,14 @@ const TEXTS = {
     matchSome: "Quelqu'un de ta liste est dispo aussi",
     matchLeft: "Envie de parler ? Encore {min} min.",
     callNow: "Se connecter",
+    hsOtherWaiting: "L'autre personne attend déjà. Touche aussi et l'appel s'ouvre.",
+    hsWaiting: "Tu es prêt·e. On attend encore {time} l'autre personne.",
+    hsWaitingBtn: "On attend …",
+    hsCancel: "Ne plus attendre",
+    hsGo: "Vous êtes prêts tous les deux.",
+    hsOpen: "Ouvrir l'appel",
+    hsTimeout: "L'autre personne n'est pas venue. Tu peux retoucher tant que la rencontre est ouverte.",
+    no_active_match: "Cette rencontre n'est plus ouverte.",
     notNow: "Pas maintenant",
     missed: "Ça n'a pas collé cette fois. Pas de souci.",
     loading: "Chargement…",
@@ -768,18 +794,28 @@ async function pollOnce() {
   try {
     const d = await api("GET", "/poll");
     if (d.matched && store.get(K.seen) !== d.room_url) showMatch(d);
+    else if (!d.matched && match) closeMatch(true);
   } catch { /* nächster Takt */ }
 }
 
+// Handschlag (26.11.2026): Ein Treffer öffnet noch kein Gespräch. Wer
+// „Jetzt verbinden“ tippt, meldet /matches/<id>/ready und wartet höchstens
+// ready_wait_seconds auf die andere Seite. Erst bei go = true gibt es den Raum.
+// Ältere Server ohne Handschlag (config.handshake fehlt): Raum sofort wie bisher.
+const handshakeOn = () => APP.handshake === true;
 let match = null;
 let matchTimer = null;
+let waitTimer = null;       // Sekunden-Countdown + schnelles Nachfragen beim Warten
+let readyBusy = false;
+let wasWaiting = false;     // eigener Tipp lief ohne „go“ ab → Hinweis zeigen
+
 function showMatch(d) {
-  if (match && match.room_url === d.room_url) return;
+  if (match && match.room_url === d.room_url) { updateMatch(d); return; }
   match = d;
-  matchTitle();
-  $("joinLink").href = d.room_url;
+  wasWaiting = false;
   $("missedNote").hidden = true;
   $("matchCard").classList.add("visible");
+  renderMatch();
   renderState();
   tickMatch();
   clearInterval(matchTimer);
@@ -788,6 +824,93 @@ function showMatch(d) {
   chime([392, 587.33], 0.16);           // tief–hoch: „zwei Punkte treffen sich“
   vibrate([30, 60, 30]);
   $("joinLink").focus({ preventScroll: true });
+}
+// Neuer Handschlag-Stand für denselben Treffer (aus /poll oder /ready).
+function updateMatch(d) {
+  if (!match) return;
+  const before = { other: !!match.other_ready, go: !!match.go };
+  if (match.self_ready && !match.go && !d.self_ready && !d.go) wasWaiting = true;
+  const { room_url: roomUrl, ...rest } = d;   // /ready liefert room_url nur bei go
+  match = { ...match, ...rest };
+  if (roomUrl) match.room_url = roomUrl;
+  if (match.self_ready || match.go) wasWaiting = false;
+  if (!before.other && match.other_ready && !match.self_ready) vibrate([30, 60, 30]);
+  if (!before.go && match.go) { chime([587.33, 784], 0.12); vibrate([40, 40, 40]); }
+  renderMatch();
+}
+function hsPhase() {
+  if (!match || !handshakeOn()) return "legacy";
+  if (match.go) return "go";
+  if (match.self_ready) return "waiting";
+  return match.other_ready ? "other" : "ask";
+}
+function renderMatch() {
+  if (!match) return;
+  const phase = hsPhase();
+  const link = $("joinLink");
+  const card = $("matchCard");
+  card.classList.toggle("hs", phase !== "legacy");
+  card.querySelector(".pair .me").classList.toggle("ready", phase === "waiting" || phase === "go");
+  card.querySelector(".pair .other").classList.toggle("ready", phase === "other" || phase === "go");
+  const roomReady = phase === "legacy" || phase === "go";
+  link.href = roomReady ? match.room_url : "#";   // „#“ hält den Knopf per Tastatur bedienbar
+  link.setAttribute("aria-disabled", String(phase === "waiting"));
+  link.classList.toggle("waiting", phase === "waiting");
+  link.textContent = phase === "go" ? t("hsOpen") : phase === "waiting" ? t("hsWaitingBtn") : t("callNow");
+  $("dismissBtn").textContent = phase === "waiting" ? t("hsCancel") : t("notNow");
+  clearInterval(waitTimer);
+  waitTimer = phase === "waiting" ? setInterval(tickWait, 1000) : null;
+  matchTitle();
+  tickMatch();
+}
+// Beim Warten: Countdown jede Sekunde, alle 3 s beim Server nachfragen.
+let waitTicks = 0;
+function tickWait() {
+  if (!match || hsPhase() !== "waiting") return;
+  tickMatch();
+  waitTicks += 1;
+  if (match.wait_until && Date.now() >= match.wait_until * 1000) {
+    // Frist um: Tipp gilt als zurückgenommen (Server sieht es genauso).
+    updateMatch({ self_ready: false, wait_until: null });
+    return;
+  }
+  if (waitTicks % 3 === 0 && document.visibilityState === "visible") pollOnce();
+}
+function fmtLeft(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+async function sendReady() {
+  if (!match || readyBusy) return;
+  readyBusy = true;
+  try {
+    const d = await api("POST", `/matches/${match.pair_id}/ready`, {});
+    updateMatch(d);
+    // Zweiter Tipp: Raum gleich öffnen. Klappt das nicht (Pop-up-Sperre),
+    // bleibt „Gespräch öffnen“ als Knopf stehen.
+    if (d.state === "go" && d.room_url) {
+      const w = window.open(d.room_url, "_blank");
+      if (w) { try { w.opener = null; } catch { /* egal */ } joined(); }
+    }
+  } catch (err) {
+    if (err.message === "no_active_match") closeMatch(true);
+    announce(errText(err));
+  } finally { readyBusy = false; }
+}
+async function cancelReady() {
+  if (!match) return;
+  try { await api("POST", `/matches/${match.pair_id}/cancel`, {}); } catch { /* Frist räumt sowieso auf */ }
+  updateMatch({ self_ready: false, wait_until: null });
+  wasWaiting = false;
+  renderMatch();
+}
+// Raum geöffnet: Treffer schließen und das eigene „frei“ beenden
+// (Tester-Feedback 23.11.2026), damit nach dem Gespräch kein zweiter Treffer kommt.
+function joined() {
+  setTimeout(() => {
+    closeMatch(false);
+    if (isOn()) setFree(false, "joinedOff");
+  }, 300);
 }
 function matchTitle() {
   if (!match) return;
@@ -807,13 +930,24 @@ function tickMatch() {
   if (!match) return;
   const left = Math.ceil((match.created_at * 1000 + APP.match_ttl_seconds * 1000 - Date.now()) / 60000);
   if (left <= 0) { closeMatch(true); return; }
-  $("matchText").textContent = t(match.kind === "arbeiten" ? "matchWorkLeft" : "matchLeft", { min: left }) + " " + t("selfHint");
+  const leftText = t(match.kind === "arbeiten" ? "matchWorkLeft" : "matchLeft", { min: left });
+  const phase = hsPhase();
+  let text;
+  if (phase === "legacy") text = `${leftText} ${t("selfHint")}`;
+  else if (phase === "go") text = `${t("hsGo")} ${t("selfHint")}`;
+  else if (phase === "waiting") text = t("hsWaiting", { time: fmtLeft(match.wait_until - Date.now() / 1000) });
+  else if (phase === "other") text = t("hsOtherWaiting");
+  else text = wasWaiting ? `${t("hsTimeout")} ${leftText}` : leftText;
+  $("matchText").textContent = text;
   matchTitle();
 }
 function closeMatch(expired) {
   if (match) store.set(K.seen, match.room_url);
   match = null;
+  wasWaiting = false;
   clearInterval(matchTimer);
+  clearInterval(waitTimer);
+  waitTimer = null;
   $("matchCard").classList.remove("visible");
   renderState();
   if (expired) {
@@ -844,6 +978,13 @@ function chime(freqs, step) {
   } catch { /* ohne Ton weiter */ }
 }
 
+// Knopf „Verbinden“ in der Mitteilung = „Jetzt verbinden“ tippen (Handschlag).
+async function connectFromNotification() {
+  await pollOnce();
+  const phase = hsPhase();
+  if (phase === "ask" || phase === "other") sendReady();
+}
+
 let pollTimer = null;
 function startPolling() {
   if (pollTimer) return;
@@ -853,7 +994,9 @@ function startPolling() {
     if (document.visibilityState === "visible") { pollOnce(); refreshMe(); renderPush(); }
   });
   navigator.serviceWorker?.addEventListener("message", (e) => {
-    if (e.data && e.data.type === "ks-notification-click") pollOnce();
+    if (e.data && e.data.type === "ks-notification-click") {
+      if (e.data.connect) connectFromNotification(); else pollOnce();
+    }
   });
 }
 
@@ -1311,13 +1454,18 @@ function wire() {
   [$("durMinInput"), $("durUntilInput")].forEach((el) => el.addEventListener("blur", renderDuration));
   $("switchBtn").addEventListener("click", () => setFree(!isOn()));
   $("clearBtn").addEventListener("click", () => setFree(false));
-  $("dismissBtn").addEventListener("click", () => closeMatch(false));
-  // „Jetzt verbinden“: Treffer schließen und das eigene „frei“ beenden
-  // (Tester-Feedback 23.11.2026), damit nach dem Gespräch kein zweiter Treffer kommt.
-  $("joinLink").addEventListener("click", () => setTimeout(() => {
+  $("dismissBtn").addEventListener("click", () => {
+    if (hsPhase() === "waiting") { cancelReady(); return; }
     closeMatch(false);
-    if (isOn()) setFree(false, "joinedOff");
-  }, 300));
+  });
+  // „Jetzt verbinden“: Mit Handschlag erst „bereit“ melden; den Raum öffnet der
+  // Link nur, wenn beide getippt haben (go) oder der Server keinen Handschlag kennt.
+  $("joinLink").addEventListener("click", (e) => {
+    const phase = hsPhase();
+    if (phase === "legacy" || phase === "go") { joined(); return; }
+    e.preventDefault();
+    if (phase !== "waiting") sendReady();
+  });
 
   $("invShare").addEventListener("click", () => {
     if (lastCircleInvite) { shareCircleCode(lastCircleInvite.code, lastCircleInvite.name); return; }
@@ -1394,6 +1542,10 @@ async function init() {
   // Bereits angemeldet + Kreis-Link: direkt beitreten (Name erfragen).
   if (qs.get("kreis") && token()) setTimeout(() => openCircleJoin(qs.get("kreis").trim().toUpperCase()), 300);
   if (token()) enterApp(); else show("viewWelcome");
+  if (qs.get("verbinden") && token()) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    connectFromNotification();
+  }
   setInterval(() => { if (document.visibilityState === "visible") renderState(); }, 30000);
 }
 
