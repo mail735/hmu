@@ -1,5 +1,6 @@
 // HMU PWA — Stand B2 20.11.2026 (Android Chrome, Windows Edge; iPhone als Rückfall)
 // Oberfläche nach design/SPEC_Design.md (Strang B3): ein Bildschirm, ein Schalter.
+// SPEC_Design.md und _KONTEXT.md liegen im privaten Projektordner, nicht im Repo.
 //
 // Leitplanken (_KONTEXT.md §3): Das Gerät schickt nur „frei/nicht frei“ +
 // Gültigkeit. Namen der Kontakte bleiben auf diesem Gerät (localStorage).
