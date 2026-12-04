@@ -97,7 +97,7 @@ const TEXTS = {
     otherDeviceText: "Öffne diesen Link auf deinem anderen Gerät. Er wirkt wie ein Schlüssel: Wer ihn hat, handelt als du. Nicht weitergeben.",
     copyLink: "Link kopieren",
     privacyTitle: "Was der Server weiß",
-    privacyLong: "Deinen Schlüssel, mit wem du verbunden bist (als Zufallsnummern) und deinen letzten Frei-Tipp mit Zeitspanne und Art (Reden oder Arbeiten). Bei Kreisen zusätzlich: den Namen des Kreises, wer dazugehört und den Namen, den sich jede Person im Kreis gibt – nie, wer gerade frei ist. Dein „frei“ bleibt auf dem Server; nur die eine Person, mit der ihr beide gleichzeitig frei seid, bekommt einen Anstoß. Keine Namen deiner Einzelkontakte (die bleiben auf diesem Gerät), kein Kalender, kein Ort, keine Nachrichten. Gespräche laufen über meet.ffmuc.net, nicht über uns. Mitteilungen laufen je nach Gerät über Google, Microsoft oder Apple.",
+    privacyLong: "Deinen Schlüssel, mit wem du verbunden bist (als Zufallsnummern) und deinen letzten Frei-Tipp mit Zeitspanne und Art (Reden oder Arbeiten). Bei Kreisen zusätzlich: den Namen des Kreises, wer dazugehört und den Namen, den sich jede Person im Kreis gibt – nie, wer gerade frei ist. Dein „frei“ bleibt auf dem Server; nur die eine Person, mit der ihr beide gleichzeitig frei seid, bekommt einen Anstoß. Keine Namen deiner Einzelkontakte (die bleiben auf diesem Gerät), kein Kalender, kein Ort, keine Nachrichten. Gespräche in dieser Web-App laufen über den Videodienst {room_host} (Jitsi), nicht über diesen Server. Mitteilungen laufen je nach Gerät über Google, Microsoft oder Apple.",
     osA11y: "Schriftgröße, Kontrast und Farbfilter stellst du für alle Apps in den Bedienungshilfen deines Geräts ein.",
     deleteAccount: "Mein Konto löschen",
     testerLink: "Testseite",
@@ -260,7 +260,7 @@ const TEXTS = {
     otherDeviceText: "Open this link on your other device. It works like a key: whoever has it acts as you. Don't share it.",
     copyLink: "Copy link",
     privacyTitle: "What the server knows",
-    privacyLong: "Your key, who you're connected with (as random numbers), and your last free tap with its time limit and kind (talk or work). For circles also: the circle's name, who belongs to it and the name each person uses in it – never who is free right now. Your “free” stays on the server; only the one person who is free at the same time as you gets a nudge. No names of your single contacts (they stay on this device), no calendar, no location, no messages. Calls run on meet.ffmuc.net, not through us. Notifications go through Google, Microsoft or Apple, depending on your device.",
+    privacyLong: "Your key, who you're connected with (as random numbers), and your last free tap with its time limit and kind (talk or work). For circles also: the circle's name, who belongs to it and the name each person uses in it – never who is free right now. Your “free” stays on the server; only the one person who is free at the same time as you gets a nudge. No names of your single contacts (they stay on this device), no calendar, no location, no messages. Calls in this web app run on the video service {room_host} (Jitsi), not through this server. Notifications go through Google, Microsoft or Apple, depending on your device.",
     osA11y: "Text size, contrast and colour filters: set them for all apps in your device's accessibility settings.",
     deleteAccount: "Delete my account",
     testerLink: "Tester page",
@@ -423,7 +423,7 @@ const TEXTS = {
     otherDeviceText: "Ouvre ce lien sur ton autre appareil. Il fonctionne comme une clé : qui l'a agit en ton nom. Ne le partage pas.",
     copyLink: "Copier le lien",
     privacyTitle: "Ce que sait le serveur",
-    privacyLong: "Ta clé, avec qui tu es relié·e (sous forme de numéros aléatoires) et ton dernier signal « dispo » avec sa durée et son type (parler ou travailler). Pour les cercles en plus : le nom du cercle, qui en fait partie et le nom que chacun·e s'y donne – jamais qui est dispo en ce moment. Ton « dispo » reste sur le serveur ; seule la personne dispo en même temps que toi reçoit un signal. Aucun nom de tes contacts individuels (ils restent sur cet appareil), ni agenda, ni lieu, ni message. Les appels passent par meet.ffmuc.net, pas par nous. Les notifications passent par Google, Microsoft ou Apple selon ton appareil.",
+    privacyLong: "Ta clé, avec qui tu es relié·e (sous forme de numéros aléatoires) et ton dernier signal « dispo » avec sa durée et son type (parler ou travailler). Pour les cercles en plus : le nom du cercle, qui en fait partie et le nom que chacun·e s'y donne – jamais qui est dispo en ce moment. Ton « dispo » reste sur le serveur ; seule la personne dispo en même temps que toi reçoit un signal. Aucun nom de tes contacts individuels (ils restent sur cet appareil), ni agenda, ni lieu, ni message. Dans cette appli web, les appels passent par le service vidéo {room_host} (Jitsi), pas par ce serveur. Les notifications passent par Google, Microsoft ou Apple selon ton appareil.",
     osA11y: "Taille du texte, contraste et filtres de couleur : règle-les pour toutes les apps dans l'accessibilité de ton appareil.",
     deleteAccount: "Supprimer mon compte",
     testerLink: "Page de test",
@@ -536,13 +536,13 @@ function t(key, params = {}) {
   return text.replace(/\{(\w+)\}/g, (_, k) => params[k] ?? "");
 }
 const $ = (id) => document.getElementById(id);
-let APP = { app_name: "HMU", invite_needs_secret: false, match_ttl_seconds: 600 };
+let APP = { app_name: "HMU", room_host: "meet.ffmuc.net", invite_needs_secret: false, match_ttl_seconds: 600 };
 
 function applyTexts() {
   const pref = store.get(K.lang, "auto");
   LANG = pref === "auto" ? deviceLang() : pref;
   document.documentElement.lang = LANG;
-  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n, { room_host: APP.room_host }); });
   document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
   ["appName", "appNameFoot"].forEach((id) => { $(id).textContent = APP.app_name; });
   document.title = APP.app_name;

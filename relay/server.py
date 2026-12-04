@@ -53,6 +53,7 @@ import string
 import threading
 import time
 import uuid
+from urllib.parse import urlparse
 
 from flask import Flask, Response, jsonify, redirect, request, send_from_directory
 
@@ -1543,6 +1544,8 @@ def client_config():
         "handshake": True,
         "invite_needs_secret": bool(INVITE_SECRET),
         "call": "livekit" if livekit_token.load_config() else "jitsi",
+        # Für den Datenschutztext: Host des Jitsi-Raums, den die Web-App öffnet.
+        "room_host": urlparse(ROOM_BASE).netloc or ROOM_BASE,
         "circles": True,
         "max_circle_members": MAX_CIRCLE_MEMBERS,
         "modes": list(MODES),
